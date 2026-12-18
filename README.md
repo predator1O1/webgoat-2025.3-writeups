@@ -26,6 +26,7 @@ Hands-on writeups of vulnerabilities solved in [WebGoat](https://owasp.org/www-p
 | 18 | JWT Tokens (Decoding, alg:none Bypass, Secret Cracking, Token Refresh Abuse) | A7 Identification and Authentication Failures | [Link](./a7-identification-authentication-failures/jwt-tokens.md) |
 | 19 | JWT Header Injection (jku Key Confusion & kid SQL Injection) | A7 Identification and Authentication Failures | [Link](./a7-identification-authentication-failures/jwt-header-injection.md) |
 | 20 | Password Reset (Security Question Brute Force & Reset-Link Host Header Poisoning) | A7 Identification and Authentication Failures | [Link](./a7-identification-authentication-failures/password-reset.md) |
+| 21 | Insecure Deserialization (Forged Serialized Java Object) | A8 Software and Data Integrity Failures | [Link](./a8-software-data-integrity-failures/insecure-deserialization.md) |
 
 *(Updated as new lessons are completed.)*
 
