@@ -13,23 +13,41 @@ This is **CWE-502: Deserialization of Untrusted Data**. The application accepts 
 
 ## Exploitation Steps
 
-1. Opened the lesson. The task gives a serialized token and asks to delay the response by exactly 5 seconds. *(Screenshot: `01-lesson-overview-insecure-deserialization-task.png`)*
+1. Opened the lesson. The task gives a serialized token and asks to delay the response by exactly 5 seconds.
 
-2. As a baseline, resubmitted the original token unmodified through Burp. The server rejected it with `"lessonCompleted":false` and the feedback *"The serialization id does not match. Probably the version has been updated. Let's try again."* — confirming the server deserializes whatever class it's given and complains based on internal state rather than raw bytes, which pointed toward needing to build a fresh object of the correct class rather than patch the existing token in place. *(Screenshot: `02-burp-proxy-failed-attempt-version-mismatch.png`)*
+   ![Lesson overview — Insecure Deserialization task](../assets/a8-software-data-integrity-failures/insecure-deserialization/01-lesson-overview-insecure-deserialization-task.png)
 
-3. WebGoat is open source, so the backing class for this lesson — `org.dummy.insecure.framework.VulnerableTaskHolder` — is publicly available in WebGoat's own source tree. In a Kali terminal, created a working directory (`~/webgoat-lab`) and wrote out that class by hand with `nano`, matching the real field layout: `taskName` (String), `taskAction` (String), `requestedExecutionTime` (`LocalDateTime`), a `serialVersionUID` of `2L`, and a constructor that sets `requestedExecutionTime = LocalDateTime.now()`. *(Screenshot: `03-kali-terminal-create-vulnerabletaskholder.png`)*
+2. As a baseline, resubmitted the original token unmodified through Burp. The server rejected it with `"lessonCompleted":false` and the feedback *"The serialization id does not match. Probably the version has been updated. Let's try again."* — confirming the server deserializes whatever class it's given and complains based on internal state rather than raw bytes, which pointed toward needing to build a fresh object of the correct class rather than patch the existing token in place.
 
-4. Reviewed the class source: it implements `Serializable`, so any instance of it can be serialized and deserialized freely as long as the `serialVersionUID` matches what the server expects. *(Screenshot: `04-vulnerabletaskholder-java-source.png`)*
+   ![Burp Proxy — baseline replay rejected, version mismatch](../assets/a8-software-data-integrity-failures/insecure-deserialization/02-burp-proxy-failed-attempt-version-mismatch.png)
 
-5. Moved the file into the correct package path (`src/org/dummy/insecure/framework/VulnerableTaskHolder.java`) so it would compile under the right package name — this matters because Java serialization embeds the fully-qualified class name in the stream, and it has to match exactly what the server expects to deserialize. *(Screenshot: `05-terminal-package-structure-move-file.png`)*
+3. WebGoat is open source, so the backing class for this lesson — `org.dummy.insecure.framework.VulnerableTaskHolder` — is publicly available in WebGoat's own source tree. In a Kali terminal, created a working directory (`~/webgoat-lab`) and wrote out that class by hand with `nano`, matching the real field layout: `taskName` (String), `taskAction` (String), `requestedExecutionTime` (`LocalDateTime`), a `serialVersionUID` of `2L`, and a constructor that sets `requestedExecutionTime = LocalDateTime.now()`.
 
-6. Compiled the class with `javac -d out src/org/dummy/insecure/framework/VulnerableTaskHolder.java`, confirmed the `.class` file landed in the right package directory under `out/`, then created a second file, `GeneratePayload.java`, to build and serialize a forged instance. *(Screenshot: `06-terminal-compile-and-create-generatepayload.jpg`)*
+   ![Kali terminal — Java version check and VulnerableTaskHolder.java creation](../assets/a8-software-data-integrity-failures/insecure-deserialization/03-kali-terminal-create-vulnerabletaskholder.png)
 
-7. `GeneratePayload.java` constructs `new VulnerableTaskHolder("delay", "sleep 5")`, serializes it with `ObjectOutputStream` into a `ByteArrayOutputStream`, then Base64-URL-encodes the resulting bytes (no padding) — reproducing exactly the token format the lesson expects. *(Screenshot: `07-generatepayload-java-source.png`)*
+4. Reviewed the class source: it implements `Serializable`, so any instance of it can be serialized and deserialized freely as long as the `serialVersionUID` matches what the server expects.
 
-8. **First attempt failed** on a hidden validation check: the server rejects tokens whose `requestedExecutionTime` falls outside a roughly 10-minute window of "now," and the Kali VM's system clock was running in a different timezone than the WebGoat Docker container. Checked the container's actual time with `sudo docker exec <container> date`, found it was running `Europe/Berlin` (CET) while the generating JVM used the host's local timezone — a 6-hour-plus offset that pushed the embedded timestamp outside the server's acceptance window. Regenerated the payload forcing the JVM to the container's timezone: `java -Duser.timezone=Europe/Berlin -cp out GeneratePayload`, which printed a fresh Base64 token. *(Screenshot: `08-terminal-docker-timezone-check-and-token-generation.png`)*
+   ![VulnerableTaskHolder.java source in Mousepad](../assets/a8-software-data-integrity-failures/insecure-deserialization/04-vulnerabletaskholder-java-source.png)
 
-9. Submitted the freshly generated, correctly-timestamped token as `token=<value>` to `POST /WebGoat/InsecureDeserialization/task` in Burp Repeater. The server deserialized it, ran the embedded `"sleep 5"` action, delayed the response by 5 seconds, and returned `"lessonCompleted":true` with *"Congratulations. You have successfully completed the assignment."* *(Screenshot: `09-burp-repeater-forged-token-success.png`)*
+5. Moved the file into the correct package path (`src/org/dummy/insecure/framework/VulnerableTaskHolder.java`) so it would compile under the right package name — this matters because Java serialization embeds the fully-qualified class name in the stream, and it has to match exactly what the server expects to deserialize.
+
+   ![Terminal — moving the file into its package path](../assets/a8-software-data-integrity-failures/insecure-deserialization/05-terminal-package-structure-move-file.png)
+
+6. Compiled the class with `javac -d out src/org/dummy/insecure/framework/VulnerableTaskHolder.java`, confirmed the `.class` file landed in the right package directory under `out/`, then created a second file, `GeneratePayload.java`, to build and serialize a forged instance.
+
+   ![Terminal — compiling VulnerableTaskHolder and starting GeneratePayload.java](../assets/a8-software-data-integrity-failures/insecure-deserialization/06-terminal-compile-and-create-generatepayload.jpg)
+
+7. `GeneratePayload.java` constructs `new VulnerableTaskHolder("delay", "sleep 5")`, serializes it with `ObjectOutputStream` into a `ByteArrayOutputStream`, then Base64-URL-encodes the resulting bytes (no padding) — reproducing exactly the token format the lesson expects.
+
+   ![GeneratePayload.java source in Mousepad](../assets/a8-software-data-integrity-failures/insecure-deserialization/07-generatepayload-java-source.png)
+
+8. **First attempt failed** on a hidden validation check: the server rejects tokens whose `requestedExecutionTime` falls outside a roughly 10-minute window of "now," and the Kali VM's system clock was running in a different timezone than the WebGoat Docker container. Checked the container's actual time with `sudo docker exec <container> date`, found it was running `Europe/Berlin` (CET) while the generating JVM used the host's local timezone — a 6-hour-plus offset that pushed the embedded timestamp outside the server's acceptance window. Regenerated the payload forcing the JVM to the container's timezone: `java -Duser.timezone=Europe/Berlin -cp out GeneratePayload`, which printed a fresh Base64 token.
+
+   ![Terminal — checking container timezone via docker exec and regenerating the token](../assets/a8-software-data-integrity-failures/insecure-deserialization/08-terminal-docker-timezone-check-and-token-generation.png)
+
+9. Submitted the freshly generated, correctly-timestamped token as `token=<value>` to `POST /WebGoat/InsecureDeserialization/task` in Burp Repeater. The server deserialized it, ran the embedded `"sleep 5"` action, delayed the response by 5 seconds, and returned `"lessonCompleted":true` with *"Congratulations. You have successfully completed the assignment."*
+
+   ![Burp Repeater — forged token accepted, assignment solved](../assets/a8-software-data-integrity-failures/insecure-deserialization/09-burp-repeater-forged-token-success.png)
 
 ## Troubleshooting: Timestamp Validation & Timezone Mismatch
 
